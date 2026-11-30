@@ -3,7 +3,7 @@ CONFIG = {
     "OBS_VARS": ['hrrr_blh', 'hrrr_ssrd', 'hrrr_sp', 'hrrr_gust', 'hrrr_mslp', 'hrrr_t2m', 'hrrr_d2m', 'hrrr_rh',
                  'hrrr_u10', 'hrrr_v10', 'hrrr_tcc', 'tempo_no2', 'no2_offset_min', 'tempo_hcho', 'hcho_offset_min',
                  'tempo_o3', 'o3_offset_min', 'tempo_ratio', 'ratio_offset_min'],
-    "LOC_VARS": ['latitude', 'longitude', 'solar_sin', 'solar_cos', 'dow_sin', 'dow_cos', 'doy_sin', 'doy_cos'],
+    "LOC_VARS": ['latitude', 'longitude', 'solar_sin', 'solar_cos', 'doy_sin', 'doy_cos'], #'dow_sin', 'dow_cos', 
     "PCL_VARS": ['NO2'],
     "EMBEDDINGS": True,
     "TERRAIN": True,
