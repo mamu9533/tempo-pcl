@@ -275,11 +275,14 @@ class PCLDataModule:
         if self.table_test is not None:
             self.table_test  = transform(self.table_test, self.table_train_stats)
 
-        # proxy rows: each proxy standardized with its own stats
+        # proxy rows: each proxy standardized with its own stats,
+        # except terrain, which uses the SITE stats (same loc encoder -> same scaling as the site rows)
         if self.proxy_tables is not None:
             self.proxy_table_stats = {f"{var}": None for var in self.config['PCL_VARS']}
             for key in self.proxy_tables.keys():
                 self.proxy_table_stats[key] = get_stats(self.proxy_tables[key])
+                if "terrain_height" in self.proxy_table_stats[key]:
+                    self.proxy_table_stats[key]["terrain_height"] = self.table_train_stats["terrain_height"]
                 self.proxy_tables[key] = transform(self.proxy_tables[key], self.proxy_table_stats[key])
 
     def dataloaders(self):
