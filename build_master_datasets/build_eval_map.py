@@ -55,7 +55,8 @@ def tempo_on_grid(tempo, name, lats, lons, t0, t1):
     df = df.sort_values('pass_time').drop_duplicates(subset=['time','latitude','longitude'], keep='first')
 
     # 5. round the coordinates so they match the HRRR table exactly in the merge
-    df[["latitude", "longitude"]] = df[["latitude", "longitude"]].round(2)
+    #    (float64 FIRST: rounding a float32 column keeps float32, and float32 40.01 != float64 40.01)
+    df[["latitude", "longitude"]] = df[["latitude", "longitude"]].astype("float64").round(2)
 
     return df.rename(columns={"vertical_column_troposphere": f"tempo_{name}"})[
         ["time", "latitude", "longitude", f"tempo_{name}", f"{name}_offset_min"]]
@@ -80,7 +81,7 @@ if __name__ == "__main__":
 
     hrrr, t0, t1, lats, lons = load_hrrr(hrrr_file)
     table = hrrr.to_dataframe().reset_index()
-    table[["latitude", "longitude"]] = table[["latitude", "longitude"]].round(2)
+    table[["latitude", "longitude"]] = table[["latitude", "longitude"]].astype("float64").round(2)
     print(f"HRRR {hrrr_file.name}: {len(table):,} rows, {t0} to {t1}")
 
     TEMPO = {} if args.no_tempo else open_tempo()
