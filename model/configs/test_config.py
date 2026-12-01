@@ -18,7 +18,12 @@ CONFIG = {
     "FOLD_SEL": 0,                        # held-out fold, 0-4
 
     # ---- model ----
-    "MODEL": {"n_freq": 12, "n_hidden": 128, "n_hidden_proxy": 32, "n_layers_enc": 3,
+    # location encoder (GeoCLIP-style): Equal Earth -> / length_scale_km -> multi-scale RFF
+    # -> one branch per scale, summed. Wavelength ~ length_scale_km / sigma:
+    # sigma 0.5 -> ~2000 km, sigma 32 -> ~30 km (4 scales: ~2000, 500, 125, 30 km)
+    "MODEL": {"n_freq": 32, "n_scales": 4, "sigma_min": 0.5, "sigma_max": 32.0,
+              "length_scale_km": 1000.0, "n_geo": 64,
+              "n_hidden": 128, "n_hidden_proxy": 32, "n_layers_enc": 3,
               "n_latent": 64, "n_layers_pred": 2, "dropout": 0.1},
 
     # ---- proxy loss weights ----
