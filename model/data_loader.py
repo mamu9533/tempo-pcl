@@ -60,6 +60,7 @@ class PCLDataModule:
                                          columns=self.training_columns)
 
         self.training_table = training_table.dropna().reset_index(drop=True)
+        self.training_table = self.training_table[self.training_table['time'].dt.year.between(2023, 2025)].reset_index(drop=True)
 
         # ---- columns for each encoder (new lists, so CONFIG itself is never modified) ----
         self.obs_cols = list(self.config['OBS_VARS'])

@@ -116,6 +116,8 @@ def train(config, run_dir=None):
     max_epochs = config['TRAIN']['EPOCHS']
 
     counter = 0
+    t_start = time.time()
+    stop_reason = "reached max epochs"
     for epoch in range(max_epochs):
         t0 = time.time()
         avg_losses = train_one_epoch(model, loaders, iterators, optimizer, config['LAMBDAS'] or {})
@@ -123,26 +125,45 @@ def train(config, run_dir=None):
         metrics, _, _ = evaluate(model, loaders['test'], data.table_train_stats[config['TARG_VAR']])
         scheduler.step(metrics["val_loss"])
 
-        proxy_str = "".join(f" | {name} {avg_losses[name]:.4f}" for name in (config["LAMBDAS"] or {}))
-        print(f"epoch {epoch + 1:>3} | train site {avg_losses['site']:.4f}{proxy_str} | "
-              f"val loss {metrics['val_loss']:.4f} | RMSE {metrics['RMSE']:.2f} ppb | R2 {metrics['R2']:.3f} | "
-              f"lr {optimizer.param_groups[0]['lr']:.1e} | {time.time() - t0:.0f} s")
-
-        if epoch == 0:
+        improved = epoch == 0 or metrics['val_loss'] < best_val_loss
+        if improved:
             best_val_loss = metrics['val_loss']
-            save_checkpoint(run_dir, model, data, config, metrics)
-        elif metrics['val_loss'] < best_val_loss:
-            best_val_loss = metrics['val_loss']
+            best_metrics, best_epoch = metrics, epoch + 1
             save_checkpoint(run_dir, model, data, config, metrics)
             counter = 0
         else:
             counter += 1
 
+        proxy_str = "".join(f" | {name} {avg_losses[name]:.4f}" for name in (config["LAMBDAS"] or {}))
+        print(f"epoch {epoch + 1:>3} | train site {avg_losses['site']:.4f}{proxy_str} | "
+              f"val loss {metrics['val_loss']:.4f} | RMSE {metrics['RMSE']:.2f} ppb | R2 {metrics['R2']:.3f} | "
+              f"lr {optimizer.param_groups[0]['lr']:.1e} | {time.time() - t0:.0f} s"
+              + ("  * best" if improved else ""))
+
         if counter == config['TRAIN']['PATIENCE']:
+            stop_reason = f"early stopping (no improvement for {counter} epochs)"
             break
+
+    print(f"\n{'=' * 60}\n"
+          f"run:        {run_dir}\n"
+          f"stopped:    epoch {epoch + 1}, {stop_reason}\n"
+          f"best epoch: {best_epoch}\n"
+          f"val loss:   {best_val_loss:.4f}\n"
+          f"RMSE:       {best_metrics['RMSE']:.2f} ppb\n"
+          f"R2:         {best_metrics['R2']:.3f}\n"
+          f"time:       {(time.time() - t_start) / 60:.1f} min\n"
+          f"{'=' * 60}")
 
     return best_val_loss
 
 if __name__ == "__main__":
-    from configs.test_config import CONFIG
-    train(CONFIG)
+    import argparse
+    import importlib
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--config", default="test_config", help="config module name in configs/, e.g. no2_direct")
+    parser.add_argument("--run-dir", default=None, help="output folder (default: auto-named under runs/)")
+    args = parser.parse_args()
+
+    CONFIG = importlib.import_module(f"configs.{args.config}").CONFIG
+    train(CONFIG, run_dir=args.run_dir)
