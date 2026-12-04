@@ -3,6 +3,8 @@ make_map.py: predict a target on every pixel-hour of a map-input parquet, write 
 
     python make_map.py --run ../model/runs/<run> --inputs inputs_la_<period>
 """
+import sys
+sys.path.insert(0, "../model")
 import argparse, json
 from pathlib import Path
 import numpy as np, pandas as pd, xarray as xr, torch
