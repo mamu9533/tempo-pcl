@@ -103,11 +103,16 @@ def target_grid(bbox, res, template=None):
         tlat = np.sort(tlat[(tlat >= la0) & (tlat <= la1)])
         tlon = np.sort(tlon[(tlon >= lo) & (tlon <= hi)])
         return tlat, tlon
-    # TEMPO L3 cell centres sit at odd hundredths (x.01, x.03, ...) on a 0.02 deg grid
+    # TEMPO L3 cell centres sit at odd hundredths (x.01, x.03, ...) on a 0.02 deg grid.
+    # Snap to that lattice (centre = k * res + half) so ANY box edge lines up with TEMPO;
+    # starting at `edge + half` only works when the edge happens to fall on an even hundredth.
     half = res / 2
-    tlat = np.round(np.arange(la0 + half, la1, res), 4)
-    tlon = np.round(np.arange(lo + half, hi, res), 4)
-    return tlat, tlon
+
+    def snap(edge_lo, edge_hi):
+        start = np.ceil((edge_lo - half) / res - 1e-9) * res + half    # first TEMPO centre >= edge_lo
+        return np.round(np.arange(start, edge_hi, res), 4)
+
+    return snap(la0, la1), snap(lo, hi)
 
 
 # ---------------------------------------------------------------------------
