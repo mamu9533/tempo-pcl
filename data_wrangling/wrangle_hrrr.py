@@ -41,17 +41,26 @@ warnings.filterwarnings("ignore")
 BUCKET = "hrrrzarr"
 # (HRRR level, HRRR name, output name)
 VARS = [
-    ("surface",           "HPBL",  "hrrr_blh"),   # boundary layer height
-    ("surface",           "DSWRF", "hrrr_ssrd"),
-    ("surface",           "PRES",  "hrrr_sp"),    # station-level pressure, NOT sea-level reduced
-    ("surface",           "GUST",  "hrrr_gust"),
-    ("mean_sea_level",    "MSLMA", "hrrr_mslp"),
-    ("2m_above_ground",   "TMP",   "hrrr_t2m"),
-    ("2m_above_ground",   "DPT",   "hrrr_d2m"),
-    ("2m_above_ground",   "RH",    "hrrr_rh"),
-    ("10m_above_ground",  "UGRD",  "hrrr_u10"),
-    ("10m_above_ground",  "VGRD",  "hrrr_v10"),
-    ("entire_atmosphere", "TCDC",  "hrrr_tcc"),
+    ("surface",                        "HPBL",    "hrrr_blh"),        # boundary layer height
+    ("surface",                        "DSWRF",   "hrrr_ssrd"),
+    ("surface",                        "PRES",    "hrrr_sp"),         # station-level pressure, NOT sea-level reduced
+    ("surface",                        "GUST",    "hrrr_gust"),
+    ("surface",                        "SHTFL",   "hrrr_shf"),        # sensible heat flux
+    ("surface",                        "PRATE",   "hrrr_prate"),      # precipitation rate
+    ("surface",                        "TMP",     "hrrr_tskin"),      # skin temperature
+    ("surface",                        "SNOWC",   "hrrr_snowc"),      # snow cover, %
+    ("mean_sea_level",                 "MSLMA",   "hrrr_mslp"),
+    ("2m_above_ground",                "TMP",     "hrrr_t2m"),
+    ("2m_above_ground",                "SPFH",    "hrrr_q2m"),        # specific humidity
+    ("10m_above_ground",               "UGRD",    "hrrr_u10"),
+    ("10m_above_ground",               "VGRD",    "hrrr_v10"),
+    ("80m_above_ground",               "UGRD",    "hrrr_u80"),
+    ("80m_above_ground",               "VGRD",    "hrrr_v80"),
+    ("entire_atmosphere",              "TCDC",    "hrrr_tcc"),
+    ("boundary_layer_cloud_layer",     "TCDC",    "hrrr_lcc"),        # low cloud cover
+    ("8m_above_ground",                "MASSDEN", "hrrr_smoke_sfc"),  # near-surface smoke
+    ("entire_atmosphere_single_layer", "COLMD",   "hrrr_smoke_col"),  # column smoke
+    ("0m_underground",                 "MSTAV",   "hrrr_soilm"),      # soil moisture availability
 ]
 NAMES = [name for _, _, name in VARS]
 
@@ -156,6 +165,7 @@ def fetch_month(fs, hours, iy, ix, cell_lon, workers):
         list(ex.map(work, jobs))
 
     out["hrrr_u10"], out["hrrr_v10"] = rotate_winds(out["hrrr_u10"], out["hrrr_v10"], cell_lon)
+    out["hrrr_u80"], out["hrrr_v80"] = rotate_winds(out["hrrr_u80"], out["hrrr_v80"], cell_lon)
     return out
 
 
@@ -187,6 +197,8 @@ def combine(masters, site_cells, cells, month_dir, out_dir):
             ds[name].attrs = {"hrrr_level": lev, "hrrr_name": v}
         ds["hrrr_u10"].attrs["note"] = "rotated to true east-west"
         ds["hrrr_v10"].attrs["note"] = "rotated to true north-south"
+        ds["hrrr_u80"].attrs["note"] = "rotated to true east-west"
+        ds["hrrr_v80"].attrs["note"] = "rotated to true north-south"
         ds.attrs["source"] = "NOAA HRRR 3 km analyses via s3://hrrrzarr, nearest grid cell to each monitor"
 
         target = out_dir / f"hrrr_{m['path'].stem}.nc"
