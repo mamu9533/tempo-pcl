@@ -22,6 +22,7 @@ Monitors outside HRRR (Alaska, Hawaii, Puerto Rico) are kept but get NaN.
     python hrrr_sites.py                                   # time range taken from the master files
     python hrrr_sites.py --start 2023-08-01 --end 2025-12-31
     python hrrr_sites.py --combine-only                    # just rebuild the final files from the months
+    python hrrr_sites.py --start 2024-02-01 --end 2024-07-31 --no-combine   # one chunk of a parallel download
 """
 import argparse
 import io
@@ -219,6 +220,8 @@ def main():
     ap.add_argument("--directory", default=DEFAULT_OUTPUT_DIR, help="output folder (created if missing)")
     ap.add_argument("--workers", type=int, default=32, help="parallel (hour, variable) reads")
     ap.add_argument("--combine-only", action="store_true", help="skip downloading, just combine months")
+    ap.add_argument("--no-combine", action="store_true",
+                    help="download only, skip the combine step (for parallel runs; combine once at the end)")
     args = ap.parse_args()
 
     import s3fs
@@ -260,9 +263,11 @@ def main():
             tmp = month_dir / f"hrrr_sites_{mo.strftime('%Y%m')}.nc.part"
             ds.to_netcdf(tmp, encoding={n: {"zlib": True, "complevel": 4} for n in NAMES})
             os.replace(tmp, final)                       # only now is the month marked done
-            print(f"  {np.isfinite(out['hrrr_t2m']).mean():.1%} of hours filled\n")
+            print("  filled: " + ", ".join(f"{n} {np.isfinite(out[n]).mean():.0%}" for n in NAMES) + "\n",
+                  flush=True)
 
-    combine(masters, site_cells, cells, month_dir, out_dir)
+    if not args.no_combine:
+        combine(masters, site_cells, cells, month_dir, out_dir)
     print("Done.")
 
 
