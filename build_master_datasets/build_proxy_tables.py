@@ -73,5 +73,5 @@ def build_proxy_table(tempo_ds, name, n_jobs=12):
 if __name__ == "__main__":
     #build_proxy_table(no2,  "NO2")
     #build_proxy_table(hcho, "HCHO")
-    #build_proxy_table(o3,   "O3")
-    build_proxy_table(ratio, "RATIO")
+    build_proxy_table(o3,   "O3")
+    #build_proxy_table(ratio, "RATIO")
