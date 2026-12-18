@@ -37,6 +37,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+pd.set_option("future.infer_string", False)   # pandas 3: keep strings as plain objects (netCDF can't write StringDtype)
 warnings.filterwarnings("ignore")
 
 BUCKET = "hrrrzarr"
@@ -203,6 +204,7 @@ def combine(masters, site_cells, cells, month_dir, out_dir):
         ds.attrs["source"] = "NOAA HRRR 3 km analyses via s3://hrrrzarr, nearest grid cell to each monitor"
 
         target = out_dir / f"hrrr_{m['path'].stem}.nc"
+        ds = ds.assign_coords(site=ds["site"].values.astype(str))
         ds.to_netcdf(target, encoding={n: {"zlib": True, "complevel": 4} for n in NAMES})
         print(f"  wrote {target} ({target.stat().st_size / 1e6:.0f} MB), "
               f"{(~on_grid).sum()} sites outside HRRR left as NaN")
