@@ -7,19 +7,25 @@ Copy this file to make a config for a real run (e.g. configs/no2_spatial_fold0.p
 CONFIG = {
     # ---- data ----
     "TARG_VAR": "O3",
-    "OBS_VARS": ['hrrr_blh', 'hrrr_ssrd', 'hrrr_sp', 'hrrr_gust', 'hrrr_mslp', 'hrrr_t2m', 'hrrr_d2m',
-                 'hrrr_rh', 'hrrr_u10', 'hrrr_v10', 'hrrr_tcc',
-                 'tempo_no2', 'no2_offset_min', 'tempo_hcho', 'hcho_offset_min',
-                 'tempo_o3', 'o3_offset_min', 'tempo_ratio', 'ratio_offset_min'],
+    "OBS_VARS": [
+        # HRRR at the monitor
+        "hrrr_blh", "hrrr_ssrd", "hrrr_sp", "hrrr_gust", "hrrr_shf",
+        "hrrr_tskin", "hrrr_snowc", "hrrr_mslp", "hrrr_t2m", "hrrr_q2m",
+        "hrrr_u10", "hrrr_v10", "hrrr_u80", "hrrr_v80",
+        "hrrr_tcc", "hrrr_lcc", "hrrr_smoke_sfc", "hrrr_smoke_col", "hrrr_soilm",
+        # TEMPO over the monitor, current hour
+        "tempo_no2", "tempo_hcho",
+        "no2_offset_min", "hcho_offset_min",
+    ],
     "LOC_VARS": ['latitude', 'longitude', 'solar_sin', 'solar_cos', 'dow_sin', 'dow_cos',
                  'doy_sin', 'doy_cos'],
-    "PCL_VARS": ["RATIO", "O3"],          # proxy tables to load (must match the LAMBDAS keys)
+    "PCL_VARS": ["NO2", "HCHO"],          # proxy tables to load (must match the LAMBDAS keys)
     "EMBEDDINGS": True,
     "TERRAIN": True,
 
     # ---- fold ----
     "FOLD_TYPE": "SPATIAL",               # "SPATIAL", "TEMPORAL", or "NONE"
-    "FOLD_SEL": 0,                        # held-out fold, 0-4
+    "FOLD_SEL": 0,                        # held-out fold, 0-9
 
     # ---- model ----
     # location encoder (GeoCLIP-style): Equal Earth -> / length_scale_km -> multi-scale RFF
@@ -31,7 +37,7 @@ CONFIG = {
               "n_latent": 64, "n_layers_pred": 2, "dropout": 0.1},
 
     # ---- proxy loss weights ----
-    "LAMBDAS": {"RATIO": 0.5, "O3": 0.5},
+    "LAMBDAS": {"NO2": 0.5, "HCHO": 0.5},
 
     # ---- training (small, for a quick check) ----
     "TRAIN": {"LR": 1e-3, "BATCH_SIZE": 1024, "PROXY_BATCH_SIZE": 4096, "EPOCHS": 200,
