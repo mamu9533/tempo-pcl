@@ -180,6 +180,7 @@ def train(config, run_dir=None):
 
     #TRAINING LOOP
     counter = 0
+    best_val_loss = float("inf")         #Any first val loss beats this
     t_start = time.time()                #Start time of the whole run (for the summary)
     stop_reason = "reached max epochs"   #Overwritten if early stopping triggers
     for epoch in range(max_epochs):
@@ -189,14 +190,14 @@ def train(config, run_dir=None):
         #Updates weights over the training set; returns average losses
         avg_losses = train_one_epoch(model, loaders, iterators, optimizer, config['LAMBDAS'] or {})
 
-        #Scores held-out sites (val_loss, RMSE, R2)
-        metrics, _, _ = evaluate(model, loaders['test'], data.table_train_stats[config['TARG_VAR']])
+        #Scores validation sites (val_loss, RMSE, R2); drives the scheduler, checkpoint and early stopping
+        metrics, _, _ = evaluate(model, loaders['val'], data.table_train_stats[config['TARG_VAR']])
 
         #Passes the scheduler the validation loss so it can decide whether to lower the learning rate
         scheduler.step(metrics["val_loss"])
 
         #Saves checkpoint (and remembers best epoch/metrics for the summary) when val loss improves; otherwise counts toward early stopping
-        improved = epoch == 0 or metrics['val_loss'] < best_val_loss
+        improved = metrics['val_loss'] < best_val_loss
         if improved:
             best_val_loss = metrics['val_loss']
             best_metrics, best_epoch = metrics, epoch + 1
@@ -217,19 +218,29 @@ def train(config, run_dir=None):
             stop_reason = f"early stopping (no improvement for {counter} epochs)"
             break
 
-    #Final summary (metrics are from the best epoch, i.e. the saved checkpoint)
+    #Reload the best checkpoint (the weights at the end of the loop are up to PATIENCE epochs past the best)
+    model.load_state_dict(torch.load(Path(run_dir) / "model.pt", map_location=device))
+
+    #Score the test fold once, with the best weights; these are the reported numbers
+    test_metrics = None
+    if loaders['test'] is not None:
+        test_metrics, _, _ = evaluate(model, loaders['test'], data.table_train_stats[config['TARG_VAR']])
+        save_checkpoint(run_dir, model, data, config, {"val": best_metrics, "test": test_metrics})
+
+    #Final summary (val = best epoch, i.e. the saved checkpoint; test = that checkpoint scored once)
+    test_str = (f"test loss / RMSE / R2:  {test_metrics['val_loss']:.4f} / {test_metrics['RMSE']:.2f} ppb / {test_metrics['R2']:.3f}\n"
+                if test_metrics is not None else "")
     print(f"\n{'=' * 60}\n"
           f"run:        {run_dir}\n"
           f"stopped:    epoch {epoch + 1}, {stop_reason}\n"
           f"best epoch: {best_epoch}\n"
-          f"val loss:   {best_val_loss:.4f}\n"
-          f"RMSE:       {best_metrics['RMSE']:.2f} ppb\n"
-          f"R2:         {best_metrics['R2']:.3f}\n"
+          f"val  loss / RMSE / R2:  {best_val_loss:.4f} / {best_metrics['RMSE']:.2f} ppb / {best_metrics['R2']:.3f}\n"
+          + test_str +
           f"time:       {(time.time() - t_start) / 60:.1f} min\n"
           f"{'=' * 60}")
 
-    #Best val loss across epochs
-    return best_val_loss
+    #Test metrics (None if there is no test fold)
+    return test_metrics
 
 #Only runs when called from the command line (not when imported)
 if __name__ == "__main__":

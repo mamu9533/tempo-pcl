@@ -1,12 +1,12 @@
 """
-PCL data module: turns the site and proxy tables into normalized train / validation sets.
+PCL data module: turns the site and proxy tables into normalized train / validation / test sets.
 
 Order of use:
     data = PCLDataModule(config)   # load tables, drop NaNs, fixed transforms
     data.attach_statics()          # AlphaEarth + terrain (before stats, so terrain gets standardized)
-    data.select_fold()             # A) train / validation split
+    data.select_fold()             # A) train / validation / test split
     data.fit_and_transform()       # B) standardize with TRAIN statistics
-    data.dataloaders(batch_size)   # C) PyTorch DataLoaders
+    data.dataloaders()             # C) PyTorch DataLoaders
 """
 
 import numpy as np
@@ -22,6 +22,8 @@ FIXED_TRANSFORMS = {
     "tempo_no2":  lambda x: np.arcsinh(x / 1e15),   # compress the city tail; handles negatives
     "tempo_hcho": lambda x: x / 1e16,               # scale only; keeps negatives
     "hrrr_blh":   np.log,                           # BLH spans ~50 m to several km
+    "hrrr_smoke_sfc": lambda x: np.log1p(x),   # kg/m3 -> ug/m3, then compress the fire tail
+    "hrrr_smoke_col": lambda x: np.log1p(x),   # kg/m2 -> mg/m2, then compress the fire tail
 }
 
 # Proxy targets are all called 'vertical_column_troposphere', so their transform goes by table name
@@ -34,8 +36,10 @@ PROXY_TRANSFORMS = {
 # Columns that get (x - mean) / std with TRAIN statistics, if they are present in a table.
 # Left alone on purpose: site, time, latitude, longitude, sin/cos time features,
 # direct flag, AlphaEarth bands (already unit vectors).
-STANDARDIZE = ["hrrr_blh", "hrrr_ssrd", "hrrr_sp", "hrrr_gust", "hrrr_mslp", "hrrr_t2m",
-               "hrrr_d2m", "hrrr_rh", "hrrr_u10", "hrrr_v10", "hrrr_tcc",
+STANDARDIZE = ["hrrr_blh", "hrrr_ssrd", "hrrr_sp", "hrrr_gust", "hrrr_shf",
+               "hrrr_tskin", "hrrr_snowc", "hrrr_mslp", "hrrr_t2m", "hrrr_q2m",
+               "hrrr_u10", "hrrr_v10", "hrrr_u80", "hrrr_v80", "hrrr_tcc", "hrrr_lcc",
+               "hrrr_smoke_sfc", "hrrr_smoke_col", "hrrr_soilm",
                "tempo_no2", "tempo_hcho", "tempo_o3", "tempo_ratio",
                "no2_offset_min", "hcho_offset_min", "o3_offset_min", "ratio_offset_min",
                "O3", "NO2", "terrain_height", "vertical_column_troposphere"]
@@ -160,26 +164,37 @@ class PCLDataModule:
             pass
 
     def select_fold(self):
-        """A) Split rows into train / val, by held-out sites (LOSO) or a held-out time block.
+        """A) Split rows into train / validation / test, by held-out site clusters (SPATIAL)
+        or held-out week blocks (TEMPORAL).
 
-        Sets self.table_train and self.table_test (site rows), and filters the proxy tables.
+        Sets self.table_train, self.table_val and self.table_test (site rows);
+        for TEMPORAL folds, also removes held-out weeks from the proxy tables.
         """
-        fold      = self.config['FOLD_SEL']      # which fold is held out (int, 0-4)
-        fold_type = self.config['FOLD_TYPE']     # "TEMPORAL" or "SPATIAL"
+        fold      = self.config['FOLD_SEL']      # which fold is held out (int, 0-9)
+        fold_type = self.config['FOLD_TYPE']     # "TEMPORAL", "SPATIAL", or "NONE"
+
+        # 10 fold ids: test = one id, validation = the next id (wrapping at 10),
+        # training = the other 8  ->  ~80 / 10 / 10
+        n_folds = 10
+        test_id = fold
+        val_id  = (fold + 1) % n_folds
 
         if fold_type == "TEMPORAL":
-            # Temporal fold selection, for held-out fold k:
+            # Temporal fold selection, with held-out ids H = {test_id, val_id}:
             #
             #   k-1 = fold(time - 1 day),  k = fold(time),  k+1 = fold(time + 1 day)
             #
-            #   k-1     k       k+1     ->  row is
-            #   ----    ----    ----        ----------------------------------------------
-            #   any     == k    any         VALIDATION
-            #   != k    != k    != k        TRAINING
-            #   == k    != k    != k        BUFFER (just after a held-out week)  -> drop
-            #   != k    != k    == k        BUFFER (just before a held-out week) -> drop
+            #   k-1     k           k+1     ->  row is
+            #   ----    ----        ----        ----------------------------------------------
+            #   any     == test_id  any         TEST
+            #   any     == val_id   any         VALIDATION
+            #   not H   not H       not H       TRAINING
+            #   in H    not H       not H       BUFFER (just after a held-out week)  -> drop
+            #   not H   not H       in H        BUFFER (just before a held-out week) -> drop
 
-            def add_fold_ids(table, time_column, day0='2023-01-01', n_folds=5):
+            H = [test_id, val_id]
+
+            def add_fold_ids(table, time_column, day0='2023-01-01', n_folds=n_folds):
                 """Week-block fold of each row, and of the same row shifted -1 / +1 day."""
                 day0 = pd.to_datetime(day0)
 
@@ -197,25 +212,33 @@ class PCLDataModule:
                     self.proxy_tables[key] = add_fold_ids(self.proxy_tables[key], 'pass_time')
 
             def train_test_split(table, train: bool):
-                """Training rows (held-out weeks and buffer days removed) or validation rows."""
+                """train=True: training rows (held-out weeks and buffer days removed) and validation rows.
+                train=False: test rows.
+                Returns (train, val, test), with None for the tables not built."""
                 if train:
-                    table = table[(table['k'] != fold) & (table['k-1'] != fold) & (table['k+1'] != fold)]
+                    table_train = table[(~table['k'].isin(H)) & (~table['k-1'].isin(H)) & (~table['k+1'].isin(H))]
+                    table_val  = table[table['k'] == val_id]
+                    table_test = None
                 else:
-                    table = table[table['k'] == fold]
+                    table_train = None
+                    table_val   = None
+                    table_test = table[table['k'] == test_id]
 
-                return table.copy()
+                return table_train.copy() if table_train is not None else None, table_val.copy() if table_val is not None else None, table_test.copy() if table_test is not None else None
 
-            self.table_train = train_test_split(self.training_table, train=True)
-            self.table_test  = train_test_split(self.training_table, train=False)
+            self.table_train, self.table_val, _ = train_test_split(self.training_table, train=True)
+            _, _, self.table_test               = train_test_split(self.training_table, train=False)
 
-            # Remove validation weeks (and buffer rows) from the proxy tables so the model doesn't train on them
+            # Remove held-out weeks (test + validation) and buffer rows from the proxy tables so the model doesn't train on them
             if self.proxy_tables is not None:
                 for key in self.proxy_tables.keys():
-                    self.proxy_tables[key] = train_test_split(self.proxy_tables[key], train=True)
+                    self.proxy_tables[key], _, _ = train_test_split(self.proxy_tables[key], train=True)
 
         elif fold_type == "SPATIAL":
             
-            def add_fold_ids(table, threshold_km=25, n_folds=5, seed=42):
+            def add_fold_ids(table, threshold_km=25, n_folds=n_folds, seed=42):
+                """Cluster sites closer than threshold_km (single linkage), then assign whole clusters
+                to n_folds ids in random order, keeping site counts per id balanced."""
 
                 sites = table[["site", "latitude", "longitude"]].drop_duplicates("site").reset_index(drop=True)
 
@@ -238,13 +261,20 @@ class PCLDataModule:
             site_folds = add_fold_ids(pd.read_parquet(rf"../master_datasets/training_tables/{self.config['TARG_VAR']}.parquet", \
                                          columns=self.training_columns))
 
+            # Fold id of each site onto its rows
             self.training_table = self.training_table.merge(site_folds, how='left', on='site')
-            
-            self.table_train = self.training_table[self.training_table['k'] != fold].copy()
-            self.table_test  = self.training_table[self.training_table['k'] == fold].copy()
+
+            # Whole clusters held out for validation and test. Proxy tables are not split spatially:
+            # TEMPO columns exist everywhere, including at held-out sites (that's the point of the proxy)
+
+            self.table_train = self.training_table[~self.training_table['k'].isin([val_id, test_id])].copy()
+            self.table_val   = self.training_table[self.training_table['k'] == val_id].copy()
+            self.table_test  = self.training_table[self.training_table['k'] == test_id].copy()
 
         elif fold_type == "NONE":
+            # No held-out data: train on everything
             self.table_train = self.training_table
+            self.table_val = None
             self.table_test = None
 
     def fit_and_transform(self):
@@ -270,9 +300,11 @@ class PCLDataModule:
                 table[col] = (table[col] - var_stats[col]['mean']) / var_stats[col]['std']
             return table
 
-        # site rows: stats from train, applied to train and test
+        # site rows: stats from train, applied to train, validation and test
         self.table_train_stats = get_stats(self.table_train)
         self.table_train = transform(self.table_train, self.table_train_stats)
+        if self.table_val is not None:
+            self.table_val = transform(self.table_val, self.table_train_stats)
         if self.table_test is not None:
             self.table_test  = transform(self.table_test, self.table_train_stats)
 
@@ -287,7 +319,7 @@ class PCLDataModule:
                 self.proxy_tables[key] = transform(self.proxy_tables[key], self.proxy_table_stats[key])
 
     def dataloaders(self):
-        """C) Wrap train/val site rows and proxy rows in PyTorch DataLoaders."""
+        """C) Wrap train / validation / test site rows and proxy rows in PyTorch DataLoaders."""
         batch_size = self.config["TRAIN"]["BATCH_SIZE"]
         proxy_batch_size = self.config["TRAIN"]["PROXY_BATCH_SIZE"]
 
@@ -301,7 +333,7 @@ class PCLDataModule:
 
             return loader
 
-        data_loaders = {"train": None, "test": None, "proxy": None}
+        data_loaders = {"train": None, "val": None, "test": None, "proxy": None}
         
         train_loader = train_test_loaders(self.table_train)
         data_loaders['train'] = train_loader
@@ -311,6 +343,12 @@ class PCLDataModule:
         else:
             test_loader = None
         data_loaders['test'] = test_loader
+
+        if self.table_val is not None:
+            val_loader  = train_test_loaders(self.table_val)
+        else:
+            val_loader = None
+        data_loaders['val'] = val_loader
 
         if self.proxy_tables is not None:
             data_loaders["proxy"] = {}
@@ -340,7 +378,8 @@ if __name__ == "__main__":
     loaders = step("dataloaders", data.dataloaders)
 
     n_test = 0 if data.table_test is None else len(data.table_test)
-    print(f"\nsite rows: train {len(data.table_train):,} / test {n_test:,}")
+    n_val = 0 if data.table_val is None else len(data.table_val)
+    print(f"\nsite rows: train {len(data.table_train):,} / val {n_val:,} / test {n_test:,}")
 
     # one site batch: shapes and NaNs
     x_obs, x_loc, y, idx = next(iter(loaders["train"]))
