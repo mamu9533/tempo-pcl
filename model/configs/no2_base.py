@@ -40,7 +40,7 @@ CONFIG = {
     "LAMBDAS": {"NO2": 0.5},
 
     # ---- training ----
-    "TRAIN": {"LR": 1e-3, "BATCH_SIZE": 1024, "PROXY_BATCH_SIZE": 4096, "EPOCHS": 200,
+        "TRAIN": {"LR": 1e-3, "WEIGHT_DECAY": 0.0, "BATCH_SIZE": 1024, "PROXY_BATCH_SIZE": 4096, "EPOCHS": 200,
               "PATIENCE": 10, "LR_FACTOR": 0.5, "LR_PATIENCE": 3},
 }
 
