@@ -256,7 +256,7 @@ def train(config, run_dir=None):
           f"{'=' * 60}")
 
     #Test metrics (None if there is no test fold)
-    return test_metrics
+    return {"val": best_metrics, "test":test_metrics}
 
 #Only runs when called from the command line (not when imported)
 if __name__ == "__main__":

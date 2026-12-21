@@ -35,7 +35,7 @@ if __name__ == "__main__":
         run_dir = f"{args.run_dir or f'runs/{args.config}_{args.fold_type}'}/fold{i}"
 
         #Train on this fold; returns the test metrics of the best checkpoint
-        metrics = train(config_copy, run_dir=run_dir)
+        metrics = train(config_copy, run_dir=run_dir)["test"]
 
         #evaluate() calls its MSE 'val_loss' for any loader; here it is the test MSE
         rows.append({"fold": i, "test_loss": metrics['val_loss'], "rmse": metrics['RMSE'], "r2": metrics['R2']})
