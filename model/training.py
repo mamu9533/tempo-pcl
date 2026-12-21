@@ -4,6 +4,7 @@ from pathlib import Path
 from datetime import datetime
 
 import numpy as np
+import pandas as pd
 import torch
 
 from data_loader import PCLDataModule
@@ -145,6 +146,8 @@ def save_checkpoint(path, model, data, config, metrics):
     with open(path / "meta.json", "w") as f:
         json.dump(meta, f, indent=2)
 
+    
+
 def train(config, run_dir=None):
     if run_dir is None:
         stamp = datetime.now().strftime("%Y%m%d-%H%M")
@@ -224,8 +227,21 @@ def train(config, run_dir=None):
     #Score the test fold once, with the best weights; these are the reported numbers
     test_metrics = None
     if loaders['test'] is not None:
-        test_metrics, _, _ = evaluate(model, loaders['test'], data.table_train_stats[config['TARG_VAR']])
+        test_metrics, test_pred, test_idx = evaluate(model, loaders['test'], data.table_train_stats[config['TARG_VAR']])
         save_checkpoint(run_dir, model, data, config, {"val": best_metrics, "test": test_metrics})
+
+        #Test predictions per row (site, time, observed and predicted ppb), for pooled R2 and maps
+        #(the test loader shuffles, so test_idx puts each prediction back on its row)
+        stats = data.table_train_stats[config['TARG_VAR']]
+        rows  = data.table_test.iloc[test_idx.numpy()]
+        pd.DataFrame({
+            "site":      rows["site"].values,
+            "time":      rows["time"].values,
+            "latitude":  rows["latitude"].values,
+            "longitude": rows["longitude"].values,
+            "obs_ppb":   rows[config['TARG_VAR']].values * stats['std'] + stats['mean'],
+            "pred_ppb":  test_pred.numpy().ravel(),
+        }).to_parquet(Path(run_dir) / "test_predictions.parquet", index=False)
 
     #Final summary (val = best epoch, i.e. the saved checkpoint; test = that checkpoint scored once)
     test_str = (f"test loss / RMSE / R2:  {test_metrics['val_loss']:.4f} / {test_metrics['RMSE']:.2f} ppb / {test_metrics['R2']:.3f}\n"
