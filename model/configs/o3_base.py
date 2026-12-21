@@ -1,6 +1,6 @@
 """
 Base O3 configuration: the reference setup for the O3 model.
-Run all 10 folds with:  python run_folds.py --config o3_base --fold-type SPATIAL
+Run all 10 folds with:  python training_loop.py --config o3_base --fold-type SPATIAL
 Copy this file to make variants (ablations, tuning), changing only what differs.
 """
 

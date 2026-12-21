@@ -1,15 +1,15 @@
 """
-Pull HRRR 3 km hourly analyses at every monitor location, laid out exactly like the master datasets.
-
-For each master file (no2_master.nc, o3_master.nc) the output has the same `site` and `time`
-coordinates, with every HRRR variable on (site, time), so it lines up one-to-one with NO2 / O3.
+Download HRRR 3 km hourly analyses at every monitor location (download only).
 
 How it works:
   1. Read the monitor lat/lon from the master files and find the nearest HRRR grid cell for each.
      Instruments at the same spot share a cell, so each HRRR cell is read only once.
-  2. Download month by month (one small file per month in --directory/months). Months already
-     downloaded are skipped, so the script can be stopped and restarted.
-  3. Combine the months and write one file per master: hrrr_<master name>.nc.
+  2. Download month by month (one small file per month in --directory/months, every HRRR
+     variable on (time, cell)). Months already downloaded are skipped, so the script can be
+     stopped and restarted.
+
+Next step: build_hrrr_site_master.py combines the monthly files into hrrr_master.nc,
+which build_training_table.py reads.
 
 Source: MesoWest / University of Utah Zarr mirror (s3://hrrrzarr, anonymous, free). Only the
 150 x 150 chunks that contain a monitor are read.
@@ -19,10 +19,9 @@ true east/north here, so wind direction means the same thing everywhere in CONUS
 
 Monitors outside HRRR (Alaska, Hawaii, Puerto Rico) are kept but get NaN.
 
-    python hrrr_sites.py                                   # time range taken from the master files
-    python hrrr_sites.py --start 2023-08-01 --end 2025-12-31
-    python hrrr_sites.py --combine-only                    # just rebuild the final files from the months
-    python hrrr_sites.py --start 2024-02-01 --end 2024-07-31 --no-combine   # one chunk of a parallel download
+    python wrangle_hrrr.py                                   # time range taken from the master files
+    python wrangle_hrrr.py --start 2023-08-01 --end 2025-12-31
+    python wrangle_hrrr.py --start 2024-02-01 --end 2024-07-31   # one chunk of a parallel download
 """
 import argparse
 import io
@@ -172,46 +171,7 @@ def fetch_month(fs, hours, iy, ix, cell_lon, workers):
 
 
 # =============================================================================
-# 3. Combine the months into one (site, time) file per master
-# =============================================================================
-def combine(masters, site_cells, cells, month_dir, out_dir):
-    files = sorted(month_dir.glob("hrrr_sites_*.nc"))
-    if not files:
-        raise SystemExit(f"no monthly files in {month_dir}")
-    print(f"Combining {len(files)} monthly files...")
-    allm = xr.concat([xr.open_dataset(f).load() for f in files], dim="time")
-    allm = allm.sel(cell=cells)                          # same cell order as the lookup
-
-    for m, sc in zip(masters, site_cells):
-        print(f"  building {m['path'].stem}...")
-        on_grid = sc >= 0
-        col = np.searchsorted(cells, sc[on_grid])        # column in allm for each on-grid site
-        data = {}
-        for name in NAMES:
-            arr = allm[name].reindex(time=m["time"]).values          # (time, cell), master's hours
-            site_arr = np.full((len(m["site"]), len(m["time"])), np.nan, np.float32)
-            site_arr[on_grid] = arr[:, col].T
-            data[name] = (("site", "time"), site_arr)
-        ds = xr.Dataset(data, coords={"site": m["site"], "time": m["time"]})
-        ds["latitude"] = ("site", m["lat"].astype(np.float32))
-        ds["longitude"] = ("site", m["lon"].astype(np.float32))
-        for lev, v, name in VARS:
-            ds[name].attrs = {"hrrr_level": lev, "hrrr_name": v}
-        ds["hrrr_u10"].attrs["note"] = "rotated to true east-west"
-        ds["hrrr_v10"].attrs["note"] = "rotated to true north-south"
-        ds["hrrr_u80"].attrs["note"] = "rotated to true east-west"
-        ds["hrrr_v80"].attrs["note"] = "rotated to true north-south"
-        ds.attrs["source"] = "NOAA HRRR 3 km analyses via s3://hrrrzarr, nearest grid cell to each monitor"
-
-        target = out_dir / f"hrrr_{m['path'].stem}.nc"
-        ds = ds.assign_coords(site=ds["site"].values.astype(str))
-        ds.to_netcdf(target, encoding={n: {"zlib": True, "complevel": 4} for n in NAMES})
-        print(f"  wrote {target} ({target.stat().st_size / 1e6:.0f} MB), "
-              f"{(~on_grid).sum()} sites outside HRRR left as NaN")
-
-
-# =============================================================================
-# 4. Main
+# 3. Main
 # =============================================================================
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -221,9 +181,6 @@ def main():
     ap.add_argument("--end", default=None, help="last UTC day; default = latest hour in the masters")
     ap.add_argument("--directory", default=DEFAULT_OUTPUT_DIR, help="output folder (created if missing)")
     ap.add_argument("--workers", type=int, default=32, help="parallel (hour, variable) reads")
-    ap.add_argument("--combine-only", action="store_true", help="skip downloading, just combine months")
-    ap.add_argument("--no-combine", action="store_true",
-                    help="download only, skip the combine step (for parallel runs; combine once at the end)")
     args = ap.parse_args()
 
     import s3fs
@@ -244,32 +201,29 @@ def main():
     cell_lon = grid_lon.ravel()[cells]
     print(f"  {sum(len(m['site']) for m in masters)} instruments -> {len(cells)} distinct HRRR cells")
 
-    if not args.combine_only:
-        start = pd.Timestamp(args.start) if args.start else min(m["time"][0] for m in masters)
-        end = (pd.Timestamp(args.end) + pd.Timedelta(hours=23)) if args.end else max(m["time"][-1] for m in masters)
-        hours = pd.date_range(start.floor("h"), end, freq="h")
-        months = hours.to_period("M").unique()
-        print(f"Downloading {len(hours)} hours ({len(months)} months), {len(VARS)} variables\n")
+    start = pd.Timestamp(args.start) if args.start else min(m["time"][0] for m in masters)
+    end = (pd.Timestamp(args.end) + pd.Timedelta(hours=23)) if args.end else max(m["time"][-1] for m in masters)
+    hours = pd.date_range(start.floor("h"), end, freq="h")
+    months = hours.to_period("M").unique()
+    print(f"Downloading {len(hours)} hours ({len(months)} months), {len(VARS)} variables\n")
 
-        for mo in months:
-            final = month_dir / f"hrrr_sites_{mo.strftime('%Y%m')}.nc"
-            if final.exists():
-                print(f"{mo}: already done, skipping")
-                continue
-            mh = hours[hours.to_period("M") == mo]
-            print(f"{mo}: fetching {len(mh)} hours")
-            out = fetch_month(fs, mh, iy, ix, cell_lon, args.workers)
+    for mo in months:
+        final = month_dir / f"hrrr_sites_{mo.strftime('%Y%m')}.nc"
+        if final.exists():
+            print(f"{mo}: already done, skipping")
+            continue
+        mh = hours[hours.to_period("M") == mo]
+        print(f"{mo}: fetching {len(mh)} hours")
+        out = fetch_month(fs, mh, iy, ix, cell_lon, args.workers)
 
-            ds = xr.Dataset({n: (("time", "cell"), out[n]) for n in NAMES},
-                            coords={"time": mh, "cell": cells})
-            tmp = month_dir / f"hrrr_sites_{mo.strftime('%Y%m')}.nc.part"
-            ds.to_netcdf(tmp, encoding={n: {"zlib": True, "complevel": 4} for n in NAMES})
-            os.replace(tmp, final)                       # only now is the month marked done
-            print("  filled: " + ", ".join(f"{n} {np.isfinite(out[n]).mean():.0%}" for n in NAMES) + "\n",
-                  flush=True)
+        ds = xr.Dataset({n: (("time", "cell"), out[n]) for n in NAMES},
+                        coords={"time": mh, "cell": cells})
+        tmp = month_dir / f"hrrr_sites_{mo.strftime('%Y%m')}.nc.part"
+        ds.to_netcdf(tmp, encoding={n: {"zlib": True, "complevel": 4} for n in NAMES})
+        os.replace(tmp, final)                       # only now is the month marked done
+        print("  filled: " + ", ".join(f"{n} {np.isfinite(out[n]).mean():.0%}" for n in NAMES) + "\n",
+              flush=True)
 
-    if not args.no_combine:
-        combine(masters, site_cells, cells, month_dir, out_dir)
     print("Done.")
 
 

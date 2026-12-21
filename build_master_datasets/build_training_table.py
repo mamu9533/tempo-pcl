@@ -96,9 +96,11 @@ hrrr = xr.open_dataset(HRRR_FILE)
 print(hrrr.sizes, f"{hrrr.nbytes / 1e9:.1f} GB")
 hrrr = hrrr.load()                     # read once; picking cells straight from disk is very slow
 
-# fill values: ssrd -9999/-10000 only at night -> 0; unphysical dew points -> NaN
+# fill values: ssrd -9999/-10000 only at night -> 0; precipitation rate is never positive -> dropped;
+# unphysical near-zero boundary layer heights (<10 m, ~0.001% of hours) -> floored at 10 m
 hrrr["hrrr_ssrd"] = hrrr["hrrr_ssrd"].where(hrrr["hrrr_ssrd"] > -9000, 0)
-hrrr["hrrr_d2m"]  = hrrr["hrrr_d2m"].where(hrrr["hrrr_d2m"] >= 223)
+hrrr = hrrr.drop_vars("hrrr_prate")
+hrrr["hrrr_blh"]  = hrrr["hrrr_blh"].clip(min=10)
 
 # =============================================================================
 # Load TEMPO (every product's column renamed to vertical_column_troposphere)

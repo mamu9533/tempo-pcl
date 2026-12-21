@@ -12,4 +12,4 @@ module load miniforge                      # or however you activate conda on Al
 conda activate pcl
 
 cd /projects/mamu9533/tempo-pcl/model      # adjust to your repo path
-python -u run_folds.py --config test_config --fold-type SPATIAL --run-dir runs/o3_test
+python -u training_loop.py --config o3_base --fold-type SPATIAL --run-dir runs/o3_base
