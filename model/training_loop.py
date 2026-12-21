@@ -11,7 +11,7 @@ if __name__ == "__main__":
     #Command line options: which config to use, which fold type, and where to save the runs
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default="test_config", help="config module name in configs/, e.g. ozone_config")
-    parser.add_argument("--fold-type", default="SPATIAL", choices=["SPATIAL", "TEMPORAL"], help="SPATIAL or TEMPORAL")
+    parser.add_argument("--fold-type", default="SPATIAL", choices=["SPATIAL", "GEOGRAPHIC", "TEMPORAL"], help="SPATIAL or TEMPORAL")
     parser.add_argument("--run-dir", default=None, help="output folder; each fold gets a fold<k> subfolder (default: auto-named under runs/)")
     args = parser.parse_args()
 

@@ -14,7 +14,7 @@ import pandas as pd
 import xarray as xr
 import torch
 from torch.utils.data import TensorDataset, DataLoader, BatchSampler, RandomSampler
-from sklearn.cluster import AgglomerativeClustering
+from sklearn.cluster import AgglomerativeClustering, KMeans
 
 # Fixed transforms, applied right after loading (same formula for every row, no stats needed).
 # Remove an entry to switch that transform off.
@@ -164,8 +164,8 @@ class PCLDataModule:
             pass
 
     def select_fold(self):
-        """A) Split rows into train / validation / test, by held-out site clusters (SPATIAL)
-        or held-out week blocks (TEMPORAL).
+        """A) Split rows into train / validation / test, by held-out site clusters (SPATIAL),
+        held-out k-means regions (GEOGRAPHIC), or held-out week blocks (TEMPORAL).
 
         Sets self.table_train, self.table_val and self.table_test (site rows);
         for TEMPORAL folds, also removes held-out weeks from the proxy tables.
@@ -271,6 +271,24 @@ class PCLDataModule:
             self.table_val   = self.training_table[self.training_table['k'] == val_id].copy()
             self.table_test  = self.training_table[self.training_table['k'] == test_id].copy()
 
+        elif fold_type == "GEOGRAPHIC":
+
+            def add_fold_ids(table, n_folds=n_folds, seed=42):
+                """Group sites into n_folds contiguous regions by k-means on their coordinates (km)."""
+                sites = table[["site", "latitude", "longitude"]].drop_duplicates("site").reset_index(drop=True)
+                xy = np.column_stack([sites["longitude"] * 111 * np.cos(np.deg2rad(sites["latitude"])), sites["latitude"] * 111])
+                sites["k"] = KMeans(n_clusters=n_folds, n_init=10, random_state=seed).fit_predict(xy)
+                return sites[["site", "k"]]
+
+            # Regions from the full site list (not this run's rows), so every config gets the same regions
+            site_folds = add_fold_ids(pd.read_parquet(rf"../master_datasets/training_tables/{self.config['TARG_VAR']}.parquet",
+                                                      columns=["site", "latitude", "longitude"]))
+            self.training_table = self.training_table.merge(site_folds, how='left', on='site')
+
+            # Whole regions held out for validation and test (proxy tables are not split, as in SPATIAL)
+            self.table_train = self.training_table[~self.training_table['k'].isin([val_id, test_id])].copy()
+            self.table_val   = self.training_table[self.training_table['k'] == val_id].copy()
+            self.table_test  = self.training_table[self.training_table['k'] == test_id].copy()
         elif fold_type == "NONE":
             # No held-out data: train on everything
             self.table_train = self.training_table
