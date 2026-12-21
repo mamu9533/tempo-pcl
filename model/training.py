@@ -169,8 +169,9 @@ def train(config, run_dir=None):
     #Sends model to the CPU or GPU
     model.to(device)
 
-    #Builds optimizer (model.parameters() tells it that it can update all weights, lr selects initial learning rate as specified in the config)
-    optimizer = torch.optim.Adam(model.parameters(), lr=config["TRAIN"]["LR"])
+    #Builds optimizer (AdamW = Adam with weight decay applied separately; WEIGHT_DECAY pulls weights toward zero each step)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=config["TRAIN"]["LR"],
+                                  weight_decay=config["TRAIN"].get("WEIGHT_DECAY", 0.0))
 
     #This reduces the learning rate after a given number of epochs without val loss improvement (patience)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="min", factor=config["TRAIN"]["LR_FACTOR"], patience=config["TRAIN"]["LR_PATIENCE"])
