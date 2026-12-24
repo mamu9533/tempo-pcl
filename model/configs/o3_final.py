@@ -1,7 +1,7 @@
 """
-O3 double ablation: identical to o3_final except both proxy weights are 0 AND the embeddings are off.
-Completes the 2x2 with o3_final, o3_noproxy and o3_noemb.
-Run:  python training_loop.py --config o3_noproxy_noemb --fold-type SPATIAL
+O3, tuned settings from Optuna trial 63 (study tune_o3_base, fold 0, val loss 0.2007).
+One of the top 3 trials; all 10 folds are run for each and the final choice is made by mean validation loss.
+Run all 10 folds with:  python training_loop.py --config o3_t63 --fold-type SPATIAL
 """
 
 CONFIG = {
@@ -20,7 +20,7 @@ CONFIG = {
     "LOC_VARS": ['latitude', 'longitude', 'solar_sin', 'solar_cos', 'dow_sin', 'dow_cos',
                  'doy_sin', 'doy_cos'],
     "PCL_VARS": ["NO2", "HCHO"],          # proxy tables to load (must match the LAMBDAS keys)
-    "EMBEDDINGS": False,
+    "EMBEDDINGS": True,
     "TERRAIN": True,
 
     # ---- fold ----
@@ -34,7 +34,7 @@ CONFIG = {
               "n_latent": 32, "n_layers_pred": 2, "dropout": 0.07612179625541532},
 
     # ---- proxy loss weights (tuned) ----
-    "LAMBDAS": {"NO2": 0.0, "HCHO": 0.0},
+    "LAMBDAS": {"NO2": 0.09457228753099176, "HCHO": 0.053548106268866934},
 
     # ---- training (LR, WEIGHT_DECAY and batch sizes tuned) ----
     "TRAIN": {"LR": 0.001368016402316771, "WEIGHT_DECAY": 0.000154107599551236, "BATCH_SIZE": 512, "PROXY_BATCH_SIZE": 4096, "EPOCHS": 200,
